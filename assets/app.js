@@ -1,239 +1,230 @@
-/* АЛТАЙНА — демо-концепт. Корзина, кабинет и бонусы работают в браузере (localStorage), без сервера и оплаты. */
-
-// ---------- хранилище ----------
+/* Алтайна — демо-концепт №2. Корзина, кабинет и бонусы — в браузере (localStorage), без сервера и оплаты. */
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('alt_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('alt_' + k, JSON.stringify(v)); } catch (e) {} },
+  get(k, d) { try { const v = localStorage.getItem('alt2_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('alt2_' + k, JSON.stringify(v)); } catch (e) {} },
 };
+const $ = s => document.querySelector(s);
 const rub = n => n.toLocaleString('ru-RU') + ' ₽';
 const byId = id => PRODUCTS.find(p => p.id === id);
+const lineOf = id => LINES.find(l => l.id === id);
 const qs = new URLSearchParams(location.search);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const user = () => store.get('user', null);
 
-// ---------- бонусная программа ----------
-const LEVELS = [
-  { name: 'Росток', from: 0, pct: 5 },
-  { name: 'Кедр', from: 15000, pct: 7 },
-  { name: 'Белуха', from: 40000, pct: 10 },
-];
-const WELCOME = 300, MAX_BONUS_SHARE = 0.3, FREE_SHIP = 3000, SHIP = 350;
-function levelOf(spent) { return [...LEVELS].reverse().find(l => spent >= l.from); }
-function nextLevel(spent) { return LEVELS.find(l => l.from > spent); }
+// бонусы
+const LEVELS = [{ name: 'Росток', from: 0, pct: 5 }, { name: 'Кедр', from: 15000, pct: 7 }, { name: 'Белуха', from: 40000, pct: 10 }];
+const WELCOME = 300, MAX_SHARE = 0.25, FREE_SHIP = 2500, SHIP = 300;
+const levelOf = s => [...LEVELS].reverse().find(l => s >= l.from);
+const nextLevel = s => LEVELS.find(l => l.from > s);
 
-// ---------- корзина ----------
 const cart = {
   items() { return store.get('cart', []); },
-  save(i) { store.set('cart', i); updateCount(); },
+  save(i) { store.set('cart', i); const c = $('#cartCount'); if (c) c.textContent = this.count(); },
   add(id, q = 1) { const i = this.items(); const x = i.find(a => a.id === id); x ? x.q += q : i.push({ id, q }); this.save(i); },
   setQ(id, q) { let i = this.items(); if (q <= 0) i = i.filter(a => a.id !== id); else i.find(a => a.id === id).q = q; this.save(i); },
   count() { return this.items().reduce((s, a) => s + a.q, 0); },
   sum() { return this.items().reduce((s, a) => s + (byId(a.id)?.price || 0) * a.q, 0); },
 };
-const user = () => store.get('user', null);
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); }
+function addToCart(id, q = 1) { cart.add(id, q); const p = byId(id); toast('В корзине: ' + p.name + ' · ' + lineOf(p.line).short); }
 
-// ---------- картинки (SVG) ----------
-const LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M2 32 L14 12 L20 21 L26 8 L38 32 Z" fill="#24453A"/><path d="M22.5 14 L26 8 L29.5 14 L27.5 13 L26 15 L24.5 13 Z M11.5 16 L14 12 L16.5 16 L14 15 Z" fill="#F6F3EC"/><circle cx="33" cy="9" r="3" fill="#E0802A"/></svg>`;
-
+// ---------- иллюстрации в стиле упаковки (горы + закат) ----------
 function rand(seed) { let s = seed; return () => (s = (s * 9301 + 49297) % 233280) / 233280; }
 function ridge(seed, w, h, base, amp, n) {
   const r = rand(seed); let d = `M0 ${h} L0 ${base}`;
-  for (let i = 0; i <= n; i++) { const x = (w / n) * i; const y = base - amp * (0.35 + r() * 0.65); d += ` L${x.toFixed(0)} ${y.toFixed(0)}`; }
+  for (let i = 0; i <= n; i++) d += ` L${((w / n) * i).toFixed(0)} ${(base - amp * (0.3 + r() * 0.7)).toFixed(0)}`;
   return d + ` L${w} ${h} Z`;
 }
-function scene(kind, idSuffix = '') {
-  const P = {
-    river: { sky: ['#CFE6E4', '#F4E9D6'], m: ['#9BB8B5', '#6F948C', '#3E6656', '#24453A'], sun: '#F3C98B' },
-    road: { sky: ['#F2D4B0', '#F7EBDD'], m: ['#C9A48A', '#A47B63', '#6E5A48', '#3B3A30'], sun: '#E0802A' },
-    tea: { sky: ['#3A4A5C', '#B9826A'], m: ['#5B5A6E', '#40425A', '#2B2E40', '#1C1E2B'], sun: '#F0B070' },
-    peak: { sky: ['#BFD7E6', '#EEF3F3'], m: ['#AFC3CF', '#7F9AA8', '#4D6B72', '#2A433F'], sun: '#FFFFFF' },
-    about: { sky: ['#E5EEE6', '#F5EEDD'], m: ['#B7C8B5', '#88A28A', '#557A62', '#2C4E40'], sun: '#E0802A' },
-  }[kind];
-  const W = 800, H = 500, g = 'g' + kind + idSuffix;
-  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Иллюстрация: горы Алтая">
-  <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.sky[0]}"/><stop offset="1" stop-color="${P.sky[1]}"/></linearGradient></defs>
-  <rect width="${W}" height="${H}" fill="url(#${g})"/>
-  <circle cx="${kind === 'tea' ? 600 : 560}" cy="${kind === 'tea' ? 260 : 130}" r="${kind === 'peak' ? 0 : 46}" fill="${P.sun}" opacity=".85"/>`;
-  if (kind === 'peak') {
-    s += `<path d="M120 500 L330 150 L380 205 L430 120 L680 500 Z" fill="${P.m[1]}"/>
-    <path d="M330 150 L300 200 L325 192 L345 215 L362 190 L380 205 L400 170 L430 120 L455 162 L470 155 L500 200 L470 192 L430 160 L395 205 L380 205 Z" fill="#fff"/>`;
-  }
-  P.m.forEach((c, i) => { s += `<path d="${ridge(11 + i * 7 + kind.length, W, H, 250 + i * 60, 120 - i * 18, 9 + i * 2)}" fill="${c}" ${kind === 'peak' && i < 2 ? 'opacity=".55"' : ''}/>`; });
-  if (kind === 'river' || kind === 'about') s += `<path d="M380 390 C 420 410, 300 430, 330 460 C 360 490, 260 500, 220 500 L 470 500 C 420 470, 480 440, 430 420 C 400 405, 410 395, 380 390 Z" fill="#6FC6C1" opacity=".9"/>`;
-  if (kind === 'road') s += `<path d="M410 380 C 380 420, 470 440, 420 500 L 520 500 C 540 450, 440 420, 420 380 Z" fill="#8C8577"/><path d="M415 390 C 400 420, 480 445, 470 500" stroke="#F4E9D6" stroke-width="3" stroke-dasharray="10 10" fill="none"/>`;
-  if (kind === 'tea') s += `<g transform="translate(300 360)"><path d="M0 20 L0 90 Q0 120 30 120 L110 120 Q140 120 140 90 L140 20 Z" fill="#D9B48A"/><path d="M140 40 Q185 40 180 75 Q176 105 140 100" stroke="#D9B48A" stroke-width="12" fill="none"/><ellipse cx="70" cy="20" rx="70" ry="12" fill="#6B3A22"/><path d="M45 0 C 35 -30, 60 -40, 50 -70 M80 0 C 70 -30, 95 -40, 85 -75" stroke="#F4E9D6" stroke-width="4" fill="none" opacity=".6" stroke-linecap="round"/></g>`;
+const COVERS = {
+  lake:    { sky: ['#BFE3F2', '#FCE7D2'], sun: '#F4A15D', m: ['#A9CBE0', '#6FA4CB', '#3F78AE', '#2F5FA0'], water: '#7CC6D8' },
+  village: { sky: ['#F9D7C9', '#FDF0E3'], sun: '#D34C59', m: ['#E8B3B0', '#D98A8E', '#B85466', '#7E3349'], field: '#C94A4A' },
+  river:   { sky: ['#CDEFE9', '#F4F7E6'], sun: '#F0C35E', m: ['#A9DCCF', '#73BFAE', '#3F9A86', '#2C6E5E'], water: '#5ED0C8' },
+  road:    { sky: ['#FBD9B5', '#FCEFE0'], sun: '#E9823A', m: ['#E6B996', '#C98D6A', '#9C6347', '#5E3E30'], road: true },
+  peak:    { sky: ['#C9D9F2', '#EEF1FA'], sun: '#FFFFFF', m: ['#B7C3E6', '#9485BC', '#6B5E9E', '#40386E'], snow: true },
+  field:   { sky: ['#E9F3C8', '#FBF6E2'], sun: '#F0B85E', m: ['#C9DB8C', '#A6BE45', '#90A722', '#5B7A24'], field: '#E7D9A8' },
+};
+function cover(kind, uid) {
+  const P = COVERS[kind] || COVERS.lake, W = 800, H = 500, g = 'g' + kind + uid;
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Иллюстрация в стиле упаковки Алтайны"><defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.sky[0]}"/><stop offset="1" stop-color="${P.sky[1]}"/></linearGradient></defs>
+  <rect width="${W}" height="${H}" fill="url(#${g})"/><circle cx="430" cy="250" r="80" fill="${P.sun}" opacity=".9"/>`;
+  if (P.snow) s += `<path d="M160 500 L360 140 L410 200 L470 110 L700 500Z" fill="#7C70AA"/><path d="M360 140 L332 192 L360 180 L384 206 L410 200 L440 160 L470 110 L498 160 L520 176 L470 168 L440 190 L410 200Z" fill="#fff"/>`;
+  P.m.forEach((c, i) => { s += `<path d="${ridge(7 + i * 11 + kind.length * 3, W, H, 270 + i * 58, 120 - i * 16, 8 + i * 3)}" fill="${c}" ${P.snow && i < 2 ? 'opacity=".6"' : ''}/>`; });
+  if (P.water) s += `<path d="M300 500 C 360 470, 330 445, 400 430 C 470 418, 440 400, 420 392 L 470 392 C 520 410, 520 440, 470 455 C 420 470, 470 490, 520 500Z" fill="${P.water}"/>`;
+  if (P.road) s += `<path d="M420 395 C 380 430, 480 450, 430 500 L 520 500 C 540 450, 450 425, 432 395Z" fill="#E9D3BC"/>`;
+  if (P.field) for (let i = 0; i < 26; i++) { const x = 40 + i * 30 + (i % 3) * 6, y = 455 + (i % 4) * 10; s += `<circle cx="${x}" cy="${y}" r="${kind === 'village' ? 7 : 4}" fill="${P.field}"/>`; }
   return s + '</svg>';
 }
 
-
-function heroScene() {
-  const W = 1600, H = 320;
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMaxYMax slice" style="height:260px;width:100%" role="img" aria-label="Иллюстрация: Белуха и горные хребты Алтая">
-  <path d="${ridge(5, W, H, 190, 110, 18)}" fill="#B9CCD3" opacity=".7"/>
-  <path d="M880 320 L1090 80 L1135 118 L1185 46 L1430 320 Z" fill="#8CA5B1"/>
-  <path d="M1090 80 L1062 118 L1084 112 L1100 128 L1118 110 L1135 118 L1160 84 L1185 46 L1210 82 L1228 76 L1250 116 L1222 106 L1196 92 L1170 120 L1135 118 Z" fill="#FFFFFF"/>
-  <path d="${ridge(23, W, H, 245, 90, 15)}" fill="#7F9E98"/>
-  <path d="${ridge(41, W, H, 285, 70, 20)}" fill="#4A7362"/>
-  <path d="${ridge(57, W, H, 318, 38, 24)}" fill="#24453A"/>
-  </svg>`;
-}
-
-function productArt(p) {
-  const c = p.color, t = 'АЛТАЙНА';
-  const label = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#FFFDF8"/><text x="200" y="${y + h / 2 - 2}" text-anchor="middle" font-family="Cormorant Garamond, serif" font-size="13" font-weight="700" letter-spacing="2" fill="#24453A">${t}</text><path d="M190 ${y + h / 2 + 12} q10 -14 20 0 q-10 8 -20 0 z" fill="${c}"/>`;
-  const shapes = {
-    dropper: `<ellipse cx="200" cy="112" rx="18" ry="24" fill="#2A2A28"/><rect x="182" y="132" width="36" height="40" rx="4" fill="#3A3A36"/><rect x="150" y="168" width="100" height="172" rx="20" fill="${c}"/>${label(162, 215, 76, 82)}`,
-    jar: `<rect x="122" y="196" width="156" height="40" rx="10" fill="#2E2E2A"/><rect x="114" y="232" width="172" height="108" rx="24" fill="${c}"/>${label(150, 248, 100, 70)}`,
-    tube: `<rect x="138" y="96" width="124" height="16" rx="3" fill="${c}" opacity=".85"/><path d="M140 110 L260 110 L238 300 L162 300 Z" fill="${c}"/><rect x="166" y="298" width="68" height="42" rx="8" fill="#2E2E2A"/>${label(168, 160, 64, 86)}`,
-    bottle: `<rect x="172" y="108" width="56" height="46" rx="8" fill="#2E2E2A"/><rect x="150" y="150" width="100" height="190" rx="24" fill="${c}"/>${label(162, 205, 76, 90)}`,
-    pump: `<rect x="170" y="94" width="58" height="18" rx="6" fill="#2E2E2A"/><rect x="222" y="98" width="40" height="9" rx="4" fill="#2E2E2A"/><rect x="195" y="110" width="10" height="34" fill="#2E2E2A"/><rect x="178" y="140" width="44" height="34" rx="6" fill="#2E2E2A"/><rect x="145" y="170" width="110" height="170" rx="26" fill="${c}"/>${label(160, 215, 80, 86)}`,
-    box: `<rect x="108" y="150" width="184" height="190" rx="10" fill="#D8C2A0"/><rect x="108" y="150" width="184" height="36" rx="10" fill="#CBB28C"/><rect x="190" y="150" width="20" height="190" fill="${c}"/>${label(140, 225, 120, 70)}`,
-  };
-  return `<svg viewBox="0 0 400 400" role="img" aria-label="${esc(p.name)}">
-  <rect width="400" height="400" fill="${c}" opacity=".12"/>
-  <path d="${ridge(p.id.length * 13, 400, 400, 300, 70, 7)}" fill="${c}" opacity=".14"/>
-  <ellipse cx="200" cy="345" rx="95" ry="12" fill="#1F2A24" opacity=".12"/>
-  ${shapes[p.shape]}
-  </svg>`;
-}
-
-// ---------- шапка и подвал ----------
+// ---------- шапка / подвал ----------
 function layout() {
-  const page = document.body.dataset.nav || document.body.dataset.page;
-  const nav = [['catalog', 'Магазин', 'catalog.html'], ['about', 'О бренде', 'about.html'], ['blog', 'Блог об Алтае', 'blog.html'], ['bonus', 'Бонусы', 'index.html#bonus']];
+  const page = document.body.dataset.nav || document.body.dataset.page, home = page === 'home';
+  const nav = [['catalog', 'Магазин', 'catalog.html'], ['lines', 'Линейки', 'index.html#lines'], ['journal', 'Журнал об Алтае', 'journal.html'], ['about', 'О бренде', 'index.html#story'], ['bonus', 'Бонусы', 'index.html#bonus']];
   document.body.insertAdjacentHTML('afterbegin', `
-  <div class="demo-bar">Демо-концепт сайта. Ассортимент, цены и тексты — примерные; заказы не отправляются, оплата не проводится.</div>
-  <header class="header"><div class="wrap">
-    <a class="logo" href="index.html">${LOGO}АЛТАЙНА</a>
+  <header class="header ${home ? 'float' : 'solid'}"><div class="wrap"><div class="bar">
+    <a class="logo" href="index.html">${home ? '<img src="img/logo-white.png" alt="Алтайна">' : '<img class="lg-w" src="img/logo-white.png" alt="Алтайна"><img class="lg-b" src="img/logo-blue.png" alt="Алтайна">'}</a>
     <nav class="nav" id="nav">${nav.map(([k, t, h]) => `<a href="${h}" class="${k === page ? 'active' : ''}">${t}</a>`).join('')}</nav>
     <div class="icons">
-      <a class="icon-btn" href="account.html" aria-label="Личный кабинет">👤 <span class="lbl">${user() ? esc(user().name.split(' ')[0]) : 'Войти'}</span></a>
-      <a class="icon-btn" href="cart.html" aria-label="Корзина">🛒 <span class="lbl">Корзина</span> <span class="count" id="cartCount">0</span></a>
+      <a class="pill" href="account.html" aria-label="Личный кабинет"><svg class="ic7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg> <span class="lbl">${user() ? esc(user().name.split(' ')[0]) : 'Войти'}</span></a>
+      <a class="pill" href="cart.html" aria-label="Корзина"><svg class="ic7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg> <span class="lbl">Корзина</span><span class="count" id="cartCount">0</span></a>
     </div>
     <button class="burger" aria-label="Меню" onclick="document.getElementById('nav').classList.toggle('open')">☰</button>
-  </div></header>`);
+  </div></div></header>`);
   document.body.insertAdjacentHTML('beforeend', `
-  <footer class="footer"><div class="wrap">
-    <div class="cols">
-      <div><a class="logo" href="index.html">${LOGO}АЛТАЙНА</a><p style="margin-top:14px;max-width:34ch">Умная природная косметика с Алтая: экстракты горных растений и современные активные компоненты.</p></div>
-      <div><h4>Магазин</h4>${CATEGORIES.map(c => `<a href="catalog.html?cat=${c.id}">${c.name}</a>`).join('')}</div>
-      <div><h4>Бренд</h4><a href="about.html">О нас</a><a href="blog.html">Блог об Алтае</a><a href="index.html#bonus">Бонусная программа</a></div>
-      <div><h4>Покупателям</h4><a href="account.html">Личный кабинет</a><a href="cart.html">Корзина</a><a href="#">Доставка и оплата</a></div>
-    </div>
-    <div class="bottom">© 2026 АЛТАЙНА · демо-концепт сайта</div>
-  </div></footer><div class="toast" id="toast"></div>`);
-  updateCount();
+  <footer class="footer"><div class="wrap"><div class="cols">
+    <div><img src="img/logo-white.png" alt="Алтайна" style="height:44px"><p style="margin-top:16px;max-width:36ch">Позвольте природе Алтая позаботиться о вас.</p></div>
+    <div><h4>Магазин</h4>${LINES.map(l => `<a href="catalog.html?line=${l.id}">${l.short}</a>`).join('')}</div>
+    <div><h4>Журнал</h4><a href="journal.html">Все статьи</a><a href="index.html#map">Карта Алтая</a><a href="article.html?id=tour">Как поехать самому</a></div>
+    <div><h4>Контакты</h4><a href="mailto:info@алтайна.рф">info@алтайна.рф</a><a href="tel:+79831743434">+7 983 174-34-34</a><p style="font-size:.85rem;margin-top:8px">Алтайский край, Первомайский район, с. Фирсово</p></div>
+  </div><div class="bottom">© 2026 Алтайна · демо-концепт сайта${typeof PHOTOS !== 'undefined' ? `<span class="credits"> · Фото Алтая — Алтайна</span>` : ''}</div></div></footer><div class="toast" id="toast"></div>`);
+  cart.save(cart.items());
+  const fixTop = () => { const h = document.querySelector('.header.float'); if (h) h.style.top = '0px'; };
+  fixTop(); addEventListener('resize', fixTop);
 }
-function updateCount() { const el = document.getElementById('cartCount'); if (el) el.textContent = cart.count(); }
-function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); }
-function addToCart(id, q = 1) { cart.add(id, q); toast('Добавлено в корзину: ' + byId(id).name); }
 
-function cardHTML(p) {
-  return `<article class="card">
-    <a class="art" href="product.html?id=${p.id}">${productArt(p)}${p.badge ? `<span class="badge">${p.badge}</span>` : ''}</a>
-    <div class="body">
-      <a class="title" href="product.html?id=${p.id}">${esc(p.name)}</a>
-      <span class="short">${esc(p.short)} · ${p.volume}</span>
-      <div class="row"><span class="price">${rub(p.price)}${p.oldPrice ? `<span class="old">${rub(p.oldPrice)}</span>` : ''}</span>
-      <button class="btn small" onclick="addToCart('${p.id}')">В корзину</button></div>
+function card(p) {
+  const l = lineOf(p.line);
+  return `<article class="card" style="--c:${l.color};--tint:${l.tint}">
+    ${p.hit ? '<span class="tag">Хит</span>' : ''}
+    <a class="pic" href="product.html?id=${p.id}"><img src="${p.img}" alt="${esc(p.name)}" loading="lazy"></a>
+    <div class="body"><span class="line-name">${l.short}</span>
+      <a class="title" href="product.html?id=${p.id}">${esc(p.name)}</a><span class="vol">${p.vol}</span>
+      <div class="row"><span class="price">${rub(p.price)}</span><button class="add" aria-label="В корзину" onclick="addToCart('${p.id}')">+</button></div>
     </div></article>`;
 }
-function postCardHTML(p, i = 0) {
-  return `<a class="post-card" href="article.html?id=${p.id}">
-    <div class="art">${scene(p.scene, 'c' + i)}</div>
-    <span class="tag">${p.tag}</span><h3>${esc(p.title)}</h3>
-    <span class="meta">${p.date} · ${p.read} чтения</span></a>`;
+const COVER_PHOTO = { tour: 'multa-lake', kalina: 'aktash-autumn', katun: 'river-rapid', chuysky: 'chuya-road', belukha: 'glacier-river' };
+function coverOf(p, uid) { const f = typeof PHOTOS !== 'undefined' && COVER_PHOTO[p.id]; return f ? `<img src="img/photo/${f}.webp" alt="${PHOTOS[f].ru}" loading="lazy">` : cover(p.cover, uid); }
+function postCard(p, i = 0) {
+  return `<a class="post" href="article.html?id=${p.id}"><div class="cover">${coverOf(p, 'c' + i)}</div>
+    <span class="rub">${p.rubric}</span><h3>${esc(p.title)}</h3><span class="meta">${p.date} · ${p.read}</span></a>`;
+}
+function carouselBtns(trackSel, btnsSel) {
+  const t = $(trackSel), b = $(btnsSel); if (!t || !b) return;
+  b.innerHTML = '<button class="car-btn" aria-label="Назад">←</button><button class="car-btn" aria-label="Вперёд">→</button>';
+  const [l, r] = b.children, step = () => t.clientWidth * 0.8;
+  l.onclick = () => t.scrollBy({ left: -step(), behavior: 'smooth' });
+  r.onclick = () => t.scrollBy({ left: step(), behavior: 'smooth' });
+}
+function reveals() {
+  const els = document.querySelectorAll('.reveal');
+  if (qs.has('shot')) { document.documentElement.classList.add('shot'); els.forEach(e => e.classList.add('in')); return; }
+  if (!('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; }
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+  els.forEach(e => io.observe(e));
 }
 
 // ---------- страницы ----------
 const pages = {
   home() {
-    document.getElementById('heroArt').innerHTML = heroScene();
-    document.getElementById('hits').innerHTML = PRODUCTS.filter(p => ['serum-oblepikha', 'cream-kedr', 'serum-badan', 'set-katun'].includes(p.id)).map(cardHTML).join('');
-    document.getElementById('homePosts').innerHTML = POSTS.slice(0, 3).map(postCardHTML).join('');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const bg = $('.hero .bg'), bubbles = document.querySelectorAll('.bubble');
+    // фон первого экрана неподвижен: сдвиг скриптом при быстрой прокрутке дрожит
+    const rot = $('#rot');
+    if (rot && !still) { const words = ['работающая', 'действенная', 'натуральная', 'алтайская']; let wi = 0;
+      setInterval(() => { rot.classList.add('out'); setTimeout(() => { wi = (wi + 1) % words.length; rot.textContent = words[wi]; rot.classList.remove('out'); }, 350); }, 2400); }
+    const tabs = $('#lineTabs'), view = $('#lineView');
+    if (tabs) { let cur = 'norm';
+      const draw = () => {
+        const l = lineOf(cur);
+        tabs.innerHTML = LINES.map(x => `<button class="tab ${x.id === cur ? 'on' : ''}" style="--c:${x.color}" data-l="${x.id}">${x.name}</button>`).join('');
+        view.style.setProperty('--c', l.color);
+        view.innerHTML = `<div class="line-photo fade-swap"><img src="${l.photo}" alt="Линейка ${esc(l.name)}"></div>
+          <div class="line-info fade-swap"><h3>${l.name}</h3><p>${l.about}</p>
+            <div class="ingr">${l.ingr.map(([n, t]) => `<div><b>${n}</b>${t}</div>`).join('')}</div>
+            <div class="head-row" style="margin-bottom:12px"><b class="sub-h">Средства линейки</b><div class="car-btns" id="lineBtns"></div></div>
+            <div class="track" id="lineTrack">${PRODUCTS.filter(p => p.line === cur).map(card).join('')}</div></div>`;
+        carouselBtns('#lineTrack', '#lineBtns');
+      };
+      tabs.onclick = e => { if (e.target.dataset.l) { cur = e.target.dataset.l; draw(); } };
+      draw(); }
+    if ($('#hitTrack')) { $('#hitTrack').innerHTML = PRODUCTS.filter(p => p.hit).concat(PRODUCTS.filter(p => !p.hit && p.line === 'body').slice(0, 2)).map(card).join(''); carouselBtns('#hitTrack', '#hitBtns'); }
+    const row = $('#berryRow'), bt = $('#berryText');
+    if (row) {
+      row.innerHTML = BERRIES.map((b, i) => `<button class="berry ${i === 1 ? 'on' : ''}" data-i="${i}"><img src="${b.img}" alt="${b.name}"><span>${b.name}</span></button>`).join('');
+      const pick = i => { row.querySelectorAll('.berry').forEach((b, j) => b.classList.toggle('on', j === i)); bt.innerHTML = `<b>${BERRIES[i].name}.</b> ${BERRIES[i].text}`; };
+      row.onclick = e => { const b = e.target.closest('.berry'); if (b) pick(+b.dataset.i); };
+      pick(1);
+    }
+    drawMap();
+    if ($('#postTrack')) { $('#postTrack').innerHTML = POSTS.map(postCard).join(''); carouselBtns('#postTrack', '#postBtns'); }
+    if ($('#sub')) $('#sub').onsubmit = e => { e.preventDefault(); e.target.innerHTML = '<p class="thanks">Спасибо! Напишем, как только ягодная линейка появится в продаже 🍓</p>'; };
+    if ($('#stars')) stars($('#stars'), still);
   },
   catalog() {
-    let cat = qs.get('cat') || 'all';
-    const f = document.getElementById('filters'), g = document.getElementById('grid'), sort = document.getElementById('sort');
+    let line = qs.get('line') || 'all', type = 'all';
+    const f1 = $('#f1'), f2 = $('#f2'), g = $('#grid');
     const draw = () => {
-      f.innerHTML = [{ id: 'all', name: 'Все средства' }, ...CATEGORIES].map(c => `<button class="chip ${c.id === cat ? 'on' : ''}" data-c="${c.id}">${c.name}</button>`).join('');
-      let list = PRODUCTS.filter(p => cat === 'all' || p.cat === cat);
-      if (sort.value === 'asc') list = [...list].sort((a, b) => a.price - b.price);
-      if (sort.value === 'desc') list = [...list].sort((a, b) => b.price - a.price);
-      g.innerHTML = list.map(cardHTML).join('');
-      document.getElementById('found').textContent = list.length + ' ' + plural(list.length, 'средство', 'средства', 'средств');
+      f1.innerHTML = [{ id: 'all', short: 'Все линейки' }, ...LINES].map(l => `<button class="chip ${l.id === line ? 'on' : ''}" data-l="${l.id}">${l.short}</button>`).join('');
+      f2.innerHTML = [['all', 'Всё'], ...Object.entries(TYPES)].map(([k, t]) => `<button class="chip ${k === type ? 'on' : ''}" data-t="${k}">${t}</button>`).join('');
+      const list = PRODUCTS.filter(p => (line === 'all' || p.line === line) && (type === 'all' || p.type === type));
+      g.innerHTML = list.map(card).join('') || '<p>Ничего не нашлось — попробуйте другой фильтр.</p>';
+      $('#lineAbout').innerHTML = line === 'all' ? 'Четыре линейки ухода с экстрактами алтайских ягод, трав и хвойных.' : lineOf(line).about;
     };
-    f.onclick = e => { if (e.target.dataset.c) { cat = e.target.dataset.c; draw(); } };
-    sort.onchange = draw; draw();
+    f1.onclick = e => { if (e.target.dataset.l) { line = e.target.dataset.l; draw(); } };
+    f2.onclick = e => { if (e.target.dataset.t) { type = e.target.dataset.t; draw(); } };
+    draw();
   },
   product() {
-    const p = byId(qs.get('id')) || PRODUCTS[0];
-    document.title = p.name + ' — АЛТАЙНА';
-    const cat = CATEGORIES.find(c => c.id === p.cat);
-    const u = user(), pct = levelOf(u?.spent || 0).pct;
+    const p = byId(qs.get('id')) || PRODUCTS[1], l = lineOf(p.line), u = user(), pct = levelOf(u?.spent || 0).pct;
+    document.title = p.name + ' · ' + l.short + ' — Алтайна';
+    $('#crumb').textContent = p.name;
     let q = 1;
-    document.getElementById('product').innerHTML = `
-      <div class="gallery">${productArt(p)}</div>
-      <div>
-        <div class="eyebrow">${cat.name} · ${p.volume}</div>
-        <h1 style="font-size:clamp(2rem,4vw,3rem)">${esc(p.name)}</h1>
-        <p class="muted" style="font-size:1.1rem">${esc(p.desc)}</p>
-        <div class="facts">
-          <div class="fact"><span class="ic">🌿</span><div><small>Сила Алтая</small>${esc(p.plant)}</div></div>
-          <div class="fact"><span class="ic">🧪</span><div><small>Активный компонент</small>${esc(p.active)}</div></div>
-          <div class="fact"><span class="ic">✋</span><div><small>Как применять</small>${esc(p.use)}</div></div>
-        </div>
-        <p class="price" style="font-size:1.8rem">${rub(p.price)}${p.oldPrice ? `<span class="old">${rub(p.oldPrice)}</span>` : ''}</p>
-        <p class="muted" style="font-size:.92rem">+ ${Math.floor(p.price * pct / 100)} бонусов на счёт ${u ? '' : '(после регистрации)'}</p>
+    $('#product').style.setProperty('--c', l.color); $('#product').style.setProperty('--tint', l.tint);
+    $('#product').innerHTML = `
+      <div class="gallery reveal"><img src="${p.img}" alt="${esc(p.name)}"></div>
+      <div class="reveal d1">
+        <div class="eyebrow" style="color:${l.color}">${l.name}</div>
+        <h1>${esc(p.name)}</h1>
+        <p style="font-size:1.1rem">${l.about} Объём ${p.vol}.</p>
+        <div class="ingr">${l.ingr.map(([n, t]) => `<div><b>${n}</b>${t}</div>`).join('')}</div>
+        <p class="price" style="font-size:2rem;margin:0">${rub(p.price)}</p>
+        <p style="font-size:.9rem">+ ${Math.floor(p.price * pct / 100)} бонусов ${u ? 'на ваш счёт' : 'после регистрации'}</p>
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-          <div class="qty"><button id="minus">−</button><span id="q">1</span><button id="plus">+</button></div>
+          <div class="qty"><button id="mi">−</button><span id="q">1</span><button id="pl">+</button></div>
           <button class="btn" id="buy">Добавить в корзину</button>
         </div>
+        <p style="font-size:.85rem;margin-top:18px">Также на Ozon и Яндекс Маркете — но здесь дешевле.</p>
       </div>`;
-    document.getElementById('crumb').textContent = p.name;
-    const qEl = document.getElementById('q');
-    document.getElementById('minus').onclick = () => { q = Math.max(1, q - 1); qEl.textContent = q; };
-    document.getElementById('plus').onclick = () => { q++; qEl.textContent = q; };
-    document.getElementById('buy').onclick = () => addToCart(p.id, q);
-    document.getElementById('related').innerHTML = PRODUCTS.filter(x => x.cat === p.cat && x.id !== p.id).slice(0, 4).map(cardHTML).join('') || PRODUCTS.slice(0, 4).map(cardHTML).join('');
+    $('#mi').onclick = () => { q = Math.max(1, q - 1); $('#q').textContent = q; };
+    $('#pl').onclick = () => { q++; $('#q').textContent = q; };
+    $('#buy').onclick = () => addToCart(p.id, q);
+    $('#relTrack').innerHTML = PRODUCTS.filter(x => x.line === p.line && x.id !== p.id).concat(PRODUCTS.filter(x => x.line !== p.line && x.hit)).slice(0, 8).map(card).join('');
+    carouselBtns('#relTrack', '#relBtns');
   },
   cart() {
-    const box = document.getElementById('cartBox');
+    const box = $('#cartBox');
     const draw = () => {
       const items = cart.items(), u = user();
-      if (!items.length) { box.innerHTML = `<div class="panel empty" style="grid-column:1/-1"><h2>Корзина пуста</h2><p class="muted">Загляните в каталог — там сила Алтая.</p><a class="btn" href="catalog.html">В каталог</a></div>`; return; }
+      if (!items.length) { box.innerHTML = `<div class="panel empty" style="grid-column:1/-1"><h2>Корзина пуста</h2><p>Загляните в каталог — там сила природы Алтая.</p><a class="btn" href="catalog.html">В каталог</a></div>`; return; }
       const sum = cart.sum(), ship = sum >= FREE_SHIP ? 0 : SHIP;
-      const maxBonus = u ? Math.min(u.bonus, Math.floor(sum * MAX_BONUS_SHARE)) : 0;
-      const useB = u && document.getElementById('useBonus')?.checked ? maxBonus : 0;
+      const maxB = u ? Math.min(u.bonus, Math.floor(sum * MAX_SHARE)) : 0;
+      const useB = u && $('#useB')?.checked ? maxB : 0;
       const total = sum - useB + ship, pct = levelOf(u?.spent || 0).pct, earn = Math.floor((sum - useB) * pct / 100);
-      box.innerHTML = `
-      <div class="panel">${items.map(a => { const p = byId(a.id); return `
-        <div class="line-item"><a class="thumb" href="product.html?id=${p.id}">${productArt(p)}</a>
-          <div><a href="product.html?id=${p.id}" style="text-decoration:none;font-weight:600">${esc(p.name)}</a><div class="muted" style="font-size:.85rem">${p.volume} · ${rub(p.price)}</div>
-          <button class="link-btn" data-del="${p.id}">Удалить</button></div>
-          <div style="text-align:right"><div class="qty"><button data-m="${p.id}">−</button><span>${a.q}</span><button data-p="${p.id}">+</button></div><div style="font-weight:700;margin-top:6px">${rub(p.price * a.q)}</div></div>
+      box.innerHTML = `<div class="panel">${items.map(a => { const p = byId(a.id), l = lineOf(p.line); return `
+        <div class="li"><a href="product.html?id=${p.id}"><img src="${p.img}" alt=""></a>
+          <div><a href="product.html?id=${p.id}" style="text-decoration:none;font-weight:600;color:var(--blue-deep)">${esc(p.name)}</a>
+          <div style="font-size:.85rem;color:${l.color};font-weight:600">${l.short} · ${p.vol}</div><button class="link-btn" data-del="${p.id}">Удалить</button></div>
+          <div style="text-align:right"><div class="qty"><button data-m="${p.id}">−</button><span>${a.q}</span><button data-p="${p.id}">+</button></div><div class="price" style="margin-top:6px">${rub(p.price * a.q)}</div></div>
         </div>`; }).join('')}</div>
-      <form class="panel" id="checkout">
-        <h3>Оформление</h3>
-        <div class="sum-row"><span>Товары</span><span>${rub(sum)}</span></div>
-        <div class="sum-row"><span>Доставка</span><span>${ship ? rub(ship) : 'бесплатно'}</span></div>
-        ${u ? `<label class="check"><input type="checkbox" id="useBonus" ${useB ? 'checked' : ''} ${maxBonus ? '' : 'disabled'}> Списать ${maxBonus} бонусов (у вас ${u.bonus})</label>` : ''}
-        ${useB ? `<div class="sum-row"><span>Бонусы</span><span>−${rub(useB)}</span></div>` : ''}
-        <div class="sum-row total"><span>Итого</span><span>${rub(total)}</span></div>
-        <div class="note">${u ? `Начислим <b>${earn}</b> бонусов (уровень «${levelOf(u.spent).name}», ${pct}%)` : `<a href="account.html">Войдите</a>, чтобы получить ${WELCOME} приветственных бонусов и кешбэк ${LEVELS[0].pct}%`}${sum < FREE_SHIP ? `<br>До бесплатной доставки: ${rub(FREE_SHIP - sum)}` : ''}</div>
+      <form class="panel" id="co"><h3>Оформление</h3>
+        <div class="sum"><span>Товары</span><span>${rub(sum)}</span></div>
+        <div class="sum"><span>Доставка</span><span>${ship ? rub(ship) : 'бесплатно'}</span></div>
+        ${u ? `<label class="check"><input type="checkbox" id="useB" ${useB ? 'checked' : ''} ${maxB ? '' : 'disabled'}> Списать ${maxB} бонусов (у вас ${u.bonus})</label>` : ''}
+        ${useB ? `<div class="sum"><span>Бонусы</span><span>−${rub(useB)}</span></div>` : ''}
+        <div class="sum total"><span>Итого</span><span>${rub(total)}</span></div>
+        <div class="note">${u ? `Начислим <b>${earn}</b> бонусов (уровень «${levelOf(u.spent).name}», ${pct}%)` : `<a href="account.html">Войдите</a> — получите ${WELCOME} бонусов и кешбэк от 5%`}${sum < FREE_SHIP ? `<br>До бесплатной доставки: ${rub(FREE_SHIP - sum)}` : ''}</div>
         <label for="n">Имя</label><input id="n" required value="${esc(u?.name || '')}">
         <label for="ph">Телефон</label><input id="ph" type="tel" required placeholder="+7" value="${esc(u?.phone || '')}">
-        <label for="dl">Доставка</label><select id="dl"><option>Пункт выдачи СДЭК</option><option>Пункт выдачи Boxberry</option><option>Почта России</option><option>Курьер</option></select>
+        <label for="dl">Доставка</label><select id="dl"><option>Пункт выдачи СДЭК</option><option>Пункт выдачи Яндекс Доставки</option><option>Почта России</option><option>Курьер</option></select>
         <label for="ad">Город и адрес</label><input id="ad" required>
-        <button class="btn accent" style="width:100%;margin-top:18px">Оформить заказ</button>
-        <p class="muted" style="font-size:.8rem;margin-top:10px">Демо: заказ сохранится только в этом браузере, оплата не проводится.</p>
-      </form>`;
-      document.getElementById('useBonus')?.addEventListener('change', draw);
-      document.getElementById('checkout').onsubmit = e => {
+        <button class="btn" style="width:100%;margin-top:18px">Оформить заказ</button>
+        <p style="font-size:.8rem;margin-top:10px">Демо: заказ сохранится только в этом браузере, оплата не проводится.</p></form>`;
+      $('#useB')?.addEventListener('change', draw);
+      $('#co').onsubmit = e => {
         e.preventDefault();
-        const order = { no: 'А-' + String(Date.now()).slice(-6), date: new Date().toLocaleDateString('ru-RU'), items, total, bonusUsed: useB, bonusEarned: u ? earn : 0, status: 'Принят' };
-        if (u) { u.bonus = u.bonus - useB + earn; u.spent += sum - useB; u.orders.unshift(order); u.phone = document.getElementById('ph').value; store.set('user', u); }
+        const o = { no: 'АЛ-' + String(Date.now()).slice(-6), date: new Date().toLocaleDateString('ru-RU'), total, used: useB, earned: u ? earn : 0, status: 'Принят' };
+        if (u) { u.bonus = u.bonus - useB + earn; u.spent += sum - useB; u.orders.unshift(o); u.phone = $('#ph').value; store.set('user', u); }
         cart.save([]);
-        box.innerHTML = `<div class="panel empty" style="grid-column:1/-1"><div style="font-size:3rem">🏔️</div><h2>Заказ ${order.no} оформлен</h2><p class="muted">Сумма ${rub(total)}.${u ? ` Начислено ${earn} бонусов.` : ''} Это демо — на настоящем сайте здесь будет оплата и письмо с подтверждением.</p><a class="btn" href="${u ? 'account.html' : 'catalog.html'}">${u ? 'Мои заказы' : 'Вернуться в магазин'}</a></div>`;
+        box.innerHTML = `<div class="panel empty" style="grid-column:1/-1"><div style="font-size:3rem">🏔️</div><h2>Заказ ${o.no} оформлен</h2><p>Сумма ${rub(total)}.${u ? ` Начислено ${earn} бонусов.` : ''} Это демо — на настоящем сайте здесь будет оплата и письмо с подтверждением.</p><a class="btn" href="${u ? 'account.html' : 'catalog.html'}">${u ? 'Мои заказы' : 'В магазин'}</a></div>`;
       };
     };
     box.onclick = e => {
@@ -245,85 +236,119 @@ const pages = {
     draw();
   },
   account() {
-    const box = document.getElementById('acc');
-    const u = user();
+    const box = $('#acc'), u = user();
     if (!u) {
-      box.innerHTML = `<div class="two-col" style="padding-bottom:0">
-        <form class="panel" id="reg"><h2>Вход и регистрация</h2>
-          <p class="muted">Получите ${WELCOME} бонусов за регистрацию и кешбэк до 10% с каждой покупки.</p>
-          <label for="rn">Имя</label><input id="rn" required placeholder="Анна">
-          <label for="re">Email или телефон</label><input id="re" required placeholder="anna@mail.ru">
-          <button class="btn" style="margin-top:18px">Войти</button>
-          <p class="muted" style="font-size:.8rem;margin-top:10px">Демо: данные хранятся только в вашем браузере. На настоящем сайте — вход по коду из SMS.</p>
-        </form>
-        <div class="bonus-card"><div class="eyebrow" style="color:#F6C48E">Бонусная программа</div><div class="big">${WELCOME}</div><p>бонусов сразу после регистрации</p><p style="opacity:.8;font-size:.92rem">1 бонус = 1 ₽. Оплачивайте бонусами до 30% заказа.</p></div>
-      </div>`;
-      document.getElementById('reg').onsubmit = e => {
-        e.preventDefault();
-        store.set('user', { name: document.getElementById('rn').value.trim(), login: document.getElementById('re').value.trim(), phone: '', bonus: WELCOME, spent: 0, orders: [], since: new Date().toLocaleDateString('ru-RU') });
-        location.reload();
-      };
+      box.innerHTML = `<div class="two-col" style="padding-bottom:0"><form class="panel" id="reg"><h2>Вход и регистрация</h2>
+        <p>Получите ${WELCOME} бонусов за регистрацию и кешбэк до 10% с каждой покупки.</p>
+        <label for="rn">Имя</label><input id="rn" required placeholder="Анна">
+        <label for="re">Email или телефон</label><input id="re" required placeholder="anna@mail.ru">
+        <button class="btn" style="margin-top:18px">Войти</button>
+        <p style="font-size:.8rem;margin-top:10px">Демо: данные хранятся только в вашем браузере. На настоящем сайте — вход по коду из SMS.</p></form>
+        <div class="bonus-card"><div class="eyebrow" style="color:#FFE2A6">Бонусная программа</div><div class="big">${WELCOME}</div><p>бонусов сразу после регистрации</p><p style="opacity:.85;font-size:.92rem">1 бонус = 1 ₽. Бонусами можно оплатить до 25% заказа.</p></div></div>`;
+      $('#reg').onsubmit = e => { e.preventDefault(); store.set('user', { name: $('#rn').value.trim(), login: $('#re').value.trim(), phone: '', bonus: WELCOME, spent: 0, orders: [], since: new Date().toLocaleDateString('ru-RU') }); location.reload(); };
       return;
     }
-    const lv = levelOf(u.spent), nx = nextLevel(u.spent);
-    const prog = nx ? Math.round((u.spent - lv.from) / (nx.from - lv.from) * 100) : 100;
-    box.innerHTML = `<div class="two-col" style="padding-bottom:0">
-      <div class="panel">
-        <div class="tabs"><button class="chip on" data-t="orders">Мои заказы</button><button class="chip" data-t="profile">Профиль</button><button class="chip" data-t="rules">Как работают бонусы</button></div>
-        <div id="tab"></div>
-      </div>
-      <div class="bonus-card">
-        <div class="eyebrow" style="color:#F6C48E">Уровень «${lv.name}» · кешбэк ${lv.pct}%</div>
-        <div class="big">${u.bonus}</div><p>бонусов на счёте</p>
+    const lv = levelOf(u.spent), nx = nextLevel(u.spent), prog = nx ? Math.round((u.spent - lv.from) / (nx.from - lv.from) * 100) : 100;
+    box.innerHTML = `<div class="two-col" style="padding-bottom:0"><div class="panel">
+        <div class="filters" id="tabs"><button class="chip on" data-t="orders">Мои заказы</button><button class="chip" data-t="profile">Профиль</button><button class="chip" data-t="rules">Как работают бонусы</button></div><div id="tab"></div></div>
+      <div class="bonus-card"><div class="eyebrow" style="color:#FFE2A6">Уровень «${lv.name}» · кешбэк ${lv.pct}%</div><div class="big">${u.bonus}</div><p>бонусов на счёте</p>
         <div class="progress"><i style="width:${prog}%"></i></div>
-        <p style="font-size:.88rem;opacity:.85">${nx ? `До уровня «${nx.name}» (${nx.pct}%) осталось купить на ${rub(nx.from - u.spent)}` : 'У вас максимальный уровень'}</p>
-        <a class="btn accent small" href="catalog.html">Потратить бонусы</a>
-      </div></div>`;
-    const tabs = {
-      orders: () => u.orders.length ? `<table><tr><th>Заказ</th><th>Дата</th><th>Сумма</th><th>Бонусы</th><th>Статус</th></tr>${u.orders.map(o => `<tr><td>${o.no}</td><td>${o.date}</td><td>${rub(o.total)}</td><td>${o.bonusUsed ? '−' + o.bonusUsed + ' / ' : ''}+${o.bonusEarned}</td><td>${o.status}</td></tr>`).join('')}</table>` : `<p class="muted">Заказов пока нет.</p><a class="btn small" href="catalog.html">Перейти в каталог</a>`,
-      profile: () => `<p><b>${esc(u.name)}</b><br><span class="muted">${esc(u.login)}</span><br><span class="muted">С нами с ${u.since}</span></p><button class="btn light small" id="out">Выйти</button>`,
-      rules: () => `<p>• ${WELCOME} бонусов за регистрацию.<br>• Кешбэк бонусами с каждой покупки: ${LEVELS.map(l => `«${l.name}» — ${l.pct}%${l.from ? ` от ${rub(l.from)} покупок` : ''}`).join(', ')}.<br>• 1 бонус = 1 ₽, оплатить можно до 30% заказа.<br>• Бесплатная доставка от ${rub(FREE_SHIP)}.</p>`,
+        <p style="font-size:.88rem;opacity:.9">${nx ? `До уровня «${nx.name}» (${nx.pct}%) — покупки ещё на ${rub(nx.from - u.spent)}` : 'У вас максимальный уровень'}</p>
+        <a class="btn ghost small" href="catalog.html">Потратить бонусы</a></div></div>`;
+    const T = {
+      orders: () => u.orders.length ? `<table><tr><th>Заказ</th><th>Дата</th><th>Сумма</th><th>Бонусы</th><th>Статус</th></tr>${u.orders.map(o => `<tr><td>${o.no}</td><td>${o.date}</td><td>${rub(o.total)}</td><td>${o.used ? '−' + o.used + ' / ' : ''}+${o.earned}</td><td>${o.status}</td></tr>`).join('')}</table>` : `<p>Заказов пока нет.</p><a class="btn small" href="catalog.html">В каталог</a>`,
+      profile: () => `<p><b>${esc(u.name)}</b><br>${esc(u.login)}<br>С нами с ${u.since}</p><button class="btn ghost small" id="out" style="border:1px solid var(--line)">Выйти</button>`,
+      rules: () => `<p>• ${WELCOME} бонусов за регистрацию.<br>• Кешбэк: ${LEVELS.map(l => `«${l.name}» — ${l.pct}%${l.from ? ` от ${rub(l.from)} покупок` : ''}`).join(', ')}.<br>• 1 бонус = 1 ₽, до 25% заказа.<br>• Приведи друга — по ${WELCOME} бонусов вам обоим.<br>• Бесплатная доставка от ${rub(FREE_SHIP)}.</p>`,
     };
-    const tab = document.getElementById('tab');
-    const show = t => { tab.innerHTML = tabs[t](); box.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t)); const o = document.getElementById('out'); if (o) o.onclick = () => { store.set('user', null); location.reload(); }; };
-    box.querySelector('.tabs').onclick = e => e.target.dataset.t && show(e.target.dataset.t);
+    const show = t => { $('#tab').innerHTML = T[t](); $('#tabs').querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.t === t)); const o = $('#out'); if (o) o.onclick = () => { store.set('user', null); location.reload(); }; };
+    $('#tabs').onclick = e => e.target.dataset.t && show(e.target.dataset.t);
     show('orders');
   },
-  about() {
-    document.getElementById('aboutPic').innerHTML = scene('about');
-    document.getElementById('aboutPic2').innerHTML = scene('river', 'a2');
-  },
-  blog() {
-    let tag = 'Все';
-    const tags = ['Все', ...new Set(POSTS.map(p => p.tag))], f = document.getElementById('tags'), g = document.getElementById('posts');
+  journal() {
+    let r = qs.get('r') || 'Все';
+    const rubs = ['Все', ...new Set(POSTS.map(p => p.rubric))];
     const draw = () => {
-      f.innerHTML = tags.map(t => `<button class="chip ${t === tag ? 'on' : ''}" data-t="${t}">${t}</button>`).join('');
-      g.innerHTML = POSTS.filter(p => tag === 'Все' || p.tag === tag).map(postCardHTML).join('');
+      $('#rubs').innerHTML = rubs.map(x => `<button class="chip ${x === r ? 'on' : ''}" data-r="${x}">${x}</button>`).join('');
+      $('#posts').innerHTML = POSTS.filter(p => r === 'Все' || p.rubric === r).map(postCard).join('');
     };
-    f.onclick = e => { if (e.target.dataset.t) { tag = e.target.dataset.t; draw(); } };
-    draw();
+    $('#rubs').onclick = e => { if (e.target.dataset.r) { r = e.target.dataset.r; draw(); } };
+    draw(); drawMap();
   },
   article() {
     const p = POSTS.find(x => x.id === qs.get('id')) || POSTS[0];
-    document.title = p.title + ' — Блог АЛТАЙНА';
-    const prods = { katun: 'set-katun', chuysky: 'cream-kedr', badan: 'serum-badan', belukha: 'eye-maral' };
-    const pr = byId(prods[p.id]);
-    document.getElementById('article').innerHTML = `
-      <div class="crumbs"><a href="blog.html">Блог</a> / ${p.tag}</div>
-      <span class="tag" style="margin-top:30px">${p.tag}</span>
-      <h1 style="font-size:clamp(2.2rem,5vw,3.6rem)">${esc(p.title)}</h1>
-      <p class="muted">${p.date} · ${p.read} чтения</p>
-      <div class="cover">${scene(p.scene, 'art')}</div>
+    document.title = p.title + ' — Журнал Алтайны';
+    const rel = { tour: 'ruki-pit', kalina: 'syv-dry', katun: 'krem-norm', chuysky: 'nogi-vos', belukha: 'eye-lift', grechikha: 'krem-norm' }[p.id];
+    const pr = byId(rel), l = lineOf(pr.line);
+    $('#article').innerHTML = `
+      <div class="crumbs"><a href="journal.html">Журнал об Алтае</a> / ${p.rubric}</div>
+      <div class="eyebrow" style="margin-top:28px">${p.rubric}</div>
+      <h1 style="font-size:clamp(2.3rem,5vw,3.8rem)">${esc(p.title)}</h1>
+      <p>${p.date} · ${p.read} чтения</p>
+      <div class="cover">${coverOf(p, 'art')}</div>
       <p class="lead">${esc(p.lead)}</p>
-      ${p.body.map(t => `<p>${esc(t)}</p>`).join('')}
-      <div class="video" style="margin:40px 0"><div><div class="play">▶</div>Место для видео из поездки<br><span style="opacity:.7;font-size:.9rem">VK Видео, RUTUBE или YouTube</span></div></div>
-      <div class="panel" style="display:grid;grid-template-columns:110px 1fr;gap:18px;align-items:center">
-        <a class="thumb" href="product.html?id=${pr.id}" style="border-radius:14px;overflow:hidden">${productArt(pr)}</a>
-        <div><div class="eyebrow" style="margin-bottom:4px">Алтай в баночке</div><a href="product.html?id=${pr.id}" style="font-weight:600;text-decoration:none">${esc(pr.name)}</a><div style="margin-top:8px;display:flex;gap:12px;align-items:center"><span class="price">${rub(pr.price)}</span><button class="btn small" onclick="addToCart('${pr.id}')">В корзину</button></div></div>
-      </div>`;
-    document.getElementById('more').innerHTML = POSTS.filter(x => x.id !== p.id).slice(0, 3).map(postCardHTML).join('');
+      ${p.body.map(([h, t]) => `<h2>${esc(h)}</h2><p>${esc(t)}</p>`).join('')}
+      <div class="video"><div><div class="play">▶</div>Место для видео из поездки<br><span style="opacity:.8;font-size:.9rem">VK Видео, RUTUBE или YouTube</span></div></div>
+      <div class="panel" style="display:grid;grid-template-columns:110px 1fr;gap:18px;align-items:center;--c:${l.color}">
+        <a href="product.html?id=${pr.id}"><img src="${pr.img}" alt="" style="border-radius:16px;aspect-ratio:481/600;object-fit:cover"></a>
+        <div><div class="eyebrow" style="margin-bottom:4px">Алтай в баночке</div><a href="product.html?id=${pr.id}" style="font-weight:600;text-decoration:none;color:var(--blue-deep)">${esc(pr.name)} · ${l.short}</a>
+        <div style="margin-top:8px;display:flex;gap:12px;align-items:center"><span class="price">${rub(pr.price)}</span><button class="btn small" onclick="addToCart('${pr.id}')">В корзину</button></div></div></div>`;
+    $('#more').innerHTML = POSTS.filter(x => x.id !== p.id).map(postCard).join('');
+    carouselBtns('#more', '#moreBtns');
   },
 };
-function plural(n, a, b, c) { n = Math.abs(n) % 100; const n1 = n % 10; if (n > 10 && n < 20) return c; if (n1 > 1 && n1 < 5) return b; if (n1 === 1) return a; return c; }
 
-document.addEventListener('DOMContentLoaded', () => { layout(); pages[document.body.dataset.page]?.(); });
+function drawMap() {
+  const box = $('#map'); if (!box) return;
+  const P = (pts) => pts.map(p => p.join(' ')).join(' L');
+  const katun = [[395, 737], [363, 676], [405, 625], [370, 560], [330, 456], [322, 360], [297, 278], [243, 257]];
+  const biya = [[467, 389], [400, 330], [320, 290], [243, 257]];
+  const ob = [[243, 257], [180, 200], [120, 150], [86, 114], [40, 60]];
+  const tract = [[86, 114], [243, 257], [326, 359], [286, 519], [344, 572], [405, 625], [506, 649], [624, 704]];
+  const towns = [['Барнаул', 86, 114], ['Бийск', 243, 257], ['Горно-Алтайск', 326, 359], ['Кош-Агач', 624, 704]];
+  box.innerHTML = `<svg viewBox="0 0 720 800" role="img" aria-label="Схематическая карта Алтая">
+    <defs><linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--map-1,#EEF5D6)"/><stop offset=".45" style="stop-color:var(--map-2,#DCEBD0)"/><stop offset="1" style="stop-color:var(--map-3,#D6E1F0)"/></linearGradient></defs>
+    <path d="M30 40 L250 18 L430 110 L560 290 L700 560 L690 770 L520 792 L370 780 L290 650 L190 520 L110 380 L30 250 Z" fill="url(#land)" style="stroke:var(--map-edge,#C4D6B6)" stroke-width="2" stroke-linejoin="round"/>
+    ${[[330, 600], [420, 700], [520, 560], [470, 720], [600, 640], [380, 520]].map(([x, y], i) => `<path d="M${x - 34} ${y + 22} L${x} ${y - 26} L${x + 34} ${y + 22}Z" style="fill:var(--map-peak,#B9C7E4)" opacity="${.55 + i * .05}"/><path d="M${x - 9} ${y - 13} L${x} ${y - 26} L${x + 9} ${y - 13}Z" fill="#fff"/>`).join('')}
+    <path d="M${P(ob)}" fill="none" stroke="#7CC6D8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M${P(katun)}" fill="none" stroke="#5ED0C8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M${P(biya)}" fill="none" stroke="#7CC6D8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="480" cy="430" rx="10" ry="44" transform="rotate(-12 480 430)" fill="#5ED0C8"/>
+    <path d="M${P(tract)}" fill="none" stroke="#F0A35E" stroke-width="3" stroke-dasharray="8 7" stroke-linecap="round"/>
+    ${towns.map(([n, x, y]) => `<circle cx="${x}" cy="${y}" r="4" style="fill:var(--map-town,#4E5557)"/><text x="${x + 9}" y="${y + (n === 'Барнаул' ? 18 : -6)}" font-size="13" style="fill:var(--map-town,#4E5557)">${n}</text>`).join('')}
+    ${PLACES.map(p => `<g class="pin ${p.kind}" data-id="${p.id}" tabindex="0"><circle class="halo" cx="${p.x}" cy="${p.y}" r="14"/><circle class="dot" cx="${p.x}" cy="${p.y}" r="9" fill="${p.kind === 'home' ? '#F0A35E' : '#90A722'}" stroke="#fff" stroke-width="3"/><text x="${p.x + 15}" y="${p.y + 5}">${p.name}</text></g>`).join('')}
+    <text x="40" y="780" font-size="12" style="fill:var(--map-town,#8A9396)">Схема, масштаб условный</text>
+  </svg>`;
+  const card = $('#placeCard');
+  const pick = id => {
+    const p = PLACES.find(x => x.id === id), post = POSTS.find(x => x.id === p.post);
+    box.querySelectorAll('.pin').forEach(g => g.classList.toggle('on', g.dataset.id === id));
+    const PH = { srostki: 'aktash-autumn', chemal: 'river-rapid', teletskoe: 'multa-pines', chuya: 'chuya-road', belukha: 'glacier-river' };
+    const ph = typeof PHOTOS !== 'undefined' && PH[id];
+    card.innerHTML = `${ph ? `<img class="place-photo" src="img/photo/${ph}.webp" alt="${PHOTOS[ph].ru}">` : ''}<div class="eyebrow">${p.kind === 'home' ? 'Здесь рождается Алтайна' : 'Место на карте'}</div><h3 style="font-size:2rem">${p.name}</h3><p>${p.text}</p>
+      ${post ? `<a class="btn small blue" href="article.html?id=${post.id}">Читать: ${esc(post.title)}</a>` : '<a class="btn small" href="catalog.html">Смотреть средства</a>'}`;
+  };
+  box.addEventListener('click', e => { const g = e.target.closest('.pin'); if (g) pick(g.dataset.id); });
+  box.addEventListener('keydown', e => { const g = e.target.closest('.pin'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(g.dataset.id); } });
+  pick('firsovo');
+}
+
+function stars(cv, still) {
+  const ctx = cv.getContext('2d'); let W, H, pts = [], shoot = null;
+  const size = () => { W = cv.width = cv.offsetWidth * devicePixelRatio; H = cv.height = cv.offsetHeight * devicePixelRatio;
+    pts = Array.from({ length: Math.round(W * H / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H * 0.7, r: Math.random() * 1.4 + .3, p: Math.random() * 6.3, s: Math.random() * .02 + .005 })); };
+  size(); addEventListener('resize', size);
+  const frame = () => {
+    ctx.clearRect(0, 0, W, H);
+    for (const s of pts) { s.p += s.s; ctx.globalAlpha = .35 + .65 * Math.abs(Math.sin(s.p)); ctx.fillStyle = '#FFF6DA'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r * devicePixelRatio, 0, 6.3); ctx.fill(); }
+    if (!shoot && Math.random() < .006) shoot = { x: Math.random() * W * .7, y: Math.random() * H * .3, l: 0 };
+    if (shoot) { shoot.l += 14 * devicePixelRatio; const g = ctx.createLinearGradient(shoot.x, shoot.y, shoot.x + shoot.l, shoot.y + shoot.l * .4);
+      g.addColorStop(0, 'rgba(255,246,218,0)'); g.addColorStop(1, 'rgba(255,246,218,.9)'); ctx.globalAlpha = 1; ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(shoot.x, shoot.y); ctx.lineTo(shoot.x + shoot.l, shoot.y + shoot.l * .4); ctx.stroke();
+      if (shoot.l > W * .25) shoot = null; }
+    if (!still && vis) requestAnimationFrame(frame); else running = false;
+  };
+  let vis = true, running = true;
+  new IntersectionObserver(e => { vis = e[0].isIntersecting; if (vis && !running && !still) { running = true; requestAnimationFrame(frame); } }).observe(cv);
+  frame();
+}
+
+document.addEventListener('DOMContentLoaded', () => { layout(); pages[document.body.dataset.page]?.(); reveals(); });
