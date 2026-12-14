@@ -1,4 +1,4 @@
-(window.ALT_MODES = window.ALT_MODES || {})['7-8-p12'] = 'a';
+(window.ALT_MODES = window.ALT_MODES || {})['7-8-p12'] = 'b';
 /* п.12 «Сайт.docx» — «Наша история»: мягкое приближение фото при прокрутке (А) и точка, идущая по тропе (Б) */
 (() => {
   if (!document.body.classList.contains('h12')) return;
