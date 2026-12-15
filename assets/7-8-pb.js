@@ -19,6 +19,10 @@
   if (mode === 'star') {  // В: картинки отдаём созвездию, ряд пузырей убираем
     window.PB_STAR = Object.fromEntries(B.map(b => [b.k, b.img]));
     document.documentElement.classList.add('pb-star');
+    addEventListener('DOMContentLoaded', () => {  // нажимать не нужно — меняем подсказку под заголовком
+      const t = [...document.querySelectorAll('section.berries p')].find(e => /Нажмите на звезду/.test(e.textContent));
+      if (t) t.textContent = 'У каждого средства — своё созвездие из растений в составе. Ниже по очереди рассказываем, что каждое растение делает для кожи, и показываем все средства с ним.';
+    });
     return;
   }
 

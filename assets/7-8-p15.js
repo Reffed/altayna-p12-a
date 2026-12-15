@@ -65,6 +65,7 @@
       view.querySelectorAll('.c15-star').forEach(s => s.classList.toggle('on', s.dataset.k === k));
       info.style.setProperty('--c', l.color);
       info.classList.toggle('c15-has-bub', !!(B && B[k]));
+      if (B) { info.classList.remove('c15-swap'); void info.offsetWidth; info.classList.add('c15-swap'); }
       info.innerHTML = `${B && B[k] ? `<img class="c15-bub" src="${B[k]}" alt="">` : ''}<div class="c15-h"><b>${n}</b><span class="c15-chip">в ${list.length} ${list.length === 1 ? 'средстве' : 'средствах'}</span></div>
         <p>${t}</p><a class="btn c15-go" href="catalog.html?ingr=${k}">Посмотреть средства с ${g} · ${list.length} →</a>`;
     };
@@ -76,14 +77,16 @@
         <svg viewBox="0 0 400 240" role="group" aria-label="Растения в составе: ${ks.map(k => PL[k][0]).join(', ')}">
           ${LINKS[ks.length].map(([a, b]) => `<line x1="${pts[a][0]}" y1="${pts[a][1]}" x2="${pts[b][0]}" y2="${pts[b][1]}"/>`).join('')}
           ${ks.map((k, j) => { const [x, y] = pts[j]; return `<g class="c15-star" data-k="${k}" tabindex="0" role="button" aria-label="${PL[k][0]}" transform="translate(${x} ${y})" style="--d:${j * 0.12}s">
-            <g class="c15-in"><circle class="c15-hit" r="34"/><circle class="c15-glow" r="16"/><path class="c15-shape" d="${STAR}"/>${B && B[k] ? `<image class="c15-bimg" href="${B[k]}" x="-27" y="-27" width="54" height="54"/>` : ''}<text y="${y < 120 ? (B ? -36 : -26) : (B ? 46 : 38)}">${PL[k][0]}</text></g></g>`; }).join('')}
+            <g class="c15-in"><circle class="c15-hit" r="34"/><circle class="c15-glow" r="16"/><path class="c15-shape" d="${STAR}"/>${B && B[k] ? `<image class="c15-bimg" href="${B[k]}" x="-27" y="-27" width="54" height="54"/>` : ''}<text y="${y < 120 ? (B ? -42 : -26) : (B ? 54 : 38)}">${PL[k][0]}</text></g></g>`; }).join('')}
         </svg></div>`;
       view.dataset.dir = dir > 0 ? 'f' : 'b';
       view.innerHTML = html;
       box.querySelectorAll('.c15-dots button').forEach((d, j) => d.classList.toggle('on', j === cur));
-      showPlant(ks.includes(plant) ? plant : ks[0]);
+      showPlant(B ? ks[0] : (ks.includes(plant) ? plant : ks[0]));
     };
-    const tick = () => { clearTimeout(timer); if (!stopped && visible) timer = setTimeout(() => { show(cur + 1); tick(); }, 6500); };
+    // с пузырями (PB_STAR): внизу сами перелистываются растения созвездия (2,8 с), после последнего — следующее средство
+    const next = () => { if (!B) return show(cur + 1); const ks = COMP[slides[cur].id], j = ks.indexOf(plant); j < ks.length - 1 ? showPlant(ks[j + 1]) : show(cur + 1); };
+    const tick = () => { clearTimeout(timer); if (!stopped && visible) timer = setTimeout(() => { next(); tick(); }, B ? 2800 : 6500); };
     const stop = () => { stopped = true; clearTimeout(timer); box.classList.add('c15-manual'); };
     box.querySelector('.c15-prev').onclick = () => { stop(); show(cur - 1, -1); };
     box.querySelector('.c15-next').onclick = () => { stop(); show(cur + 1); };
