@@ -44,6 +44,8 @@
   const STAR = 'M0,-11 L3,-3 L11,0 L3,3 L0,11 L-3,3 L-11,0 L-3,-3 Z';
   const word = n => n % 10 === 1 && n % 100 !== 11 ? 'средство' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'средства' : 'средств');
   const withPlant = k => PRODUCTS.filter(p => (COMP[p.id] || []).includes(k));
+  window.P15 = { PL, withPlant };   // для пузырей (7-8-pb.js)
+  const B = window.PB_STAR || null;  // пузыри-картинки растений в созвездии (вариант пузырей В) — {ключ: картинка}
   const lineName = p => { const l = lineOf(p.line); return p.line === 'body' ? '' : ` · ${l.short}`; };
 
   // ---------- главная ----------
@@ -62,7 +64,8 @@
       plant = k; const [n, t, g] = PL[k], list = withPlant(k), p = slides[cur], l = lineOf(p.line);
       view.querySelectorAll('.c15-star').forEach(s => s.classList.toggle('on', s.dataset.k === k));
       info.style.setProperty('--c', l.color);
-      info.innerHTML = `<div class="c15-h"><b>${n}</b><span class="c15-chip">в ${list.length} ${list.length === 1 ? 'средстве' : 'средствах'}</span></div>
+      info.classList.toggle('c15-has-bub', !!(B && B[k]));
+      info.innerHTML = `${B && B[k] ? `<img class="c15-bub" src="${B[k]}" alt="">` : ''}<div class="c15-h"><b>${n}</b><span class="c15-chip">в ${list.length} ${list.length === 1 ? 'средстве' : 'средствах'}</span></div>
         <p>${t}</p><a class="btn c15-go" href="catalog.html?ingr=${k}">Посмотреть средства с ${g} · ${list.length} →</a>`;
     };
     const show = (i, dir = 1) => {
@@ -73,7 +76,7 @@
         <svg viewBox="0 0 400 240" role="group" aria-label="Растения в составе: ${ks.map(k => PL[k][0]).join(', ')}">
           ${LINKS[ks.length].map(([a, b]) => `<line x1="${pts[a][0]}" y1="${pts[a][1]}" x2="${pts[b][0]}" y2="${pts[b][1]}"/>`).join('')}
           ${ks.map((k, j) => { const [x, y] = pts[j]; return `<g class="c15-star" data-k="${k}" tabindex="0" role="button" aria-label="${PL[k][0]}" transform="translate(${x} ${y})" style="--d:${j * 0.12}s">
-            <g class="c15-in"><circle class="c15-hit" r="34"/><circle class="c15-glow" r="16"/><path class="c15-shape" d="${STAR}"/><text y="${y < 120 ? -26 : 38}">${PL[k][0]}</text></g></g>`; }).join('')}
+            <g class="c15-in"><circle class="c15-hit" r="34"/><circle class="c15-glow" r="16"/><path class="c15-shape" d="${STAR}"/>${B && B[k] ? `<image class="c15-bimg" href="${B[k]}" x="-27" y="-27" width="54" height="54"/>` : ''}<text y="${y < 120 ? (B ? -36 : -26) : (B ? 46 : 38)}">${PL[k][0]}</text></g></g>`; }).join('')}
         </svg></div>`;
       view.dataset.dir = dir > 0 ? 'f' : 'b';
       view.innerHTML = html;
