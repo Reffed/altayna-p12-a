@@ -86,14 +86,21 @@
     };
     // с пузырями (PB_STAR): внизу сами перелистываются растения созвездия (2,8 с), после последнего — следующее средство
     const next = () => { if (!B) return show(cur + 1); const ks = COMP[slides[cur].id], j = ks.indexOf(plant); j < ks.length - 1 ? showPlant(ks[j + 1]) : show(cur + 1); };
-    const tick = () => { clearTimeout(timer); if (!stopped && visible) timer = setTimeout(() => { next(); tick(); }, B ? 2800 : 6500); };
-    const stop = () => { stopped = true; clearTimeout(timer); box.classList.add('c15-manual'); };
+    let hov = false, resume = null;
+    const tick = () => { clearTimeout(timer); if (!stopped && visible && !hov) timer = setTimeout(() => { next(); tick(); }, B ? 2800 : 6500); };
+    // ручное нажатие: без пузырей — автосмена стоп насовсем (как одобрено); с пузырями — пауза 8 с, потом листается дальше
+    const stop = () => {
+      stopped = true; clearTimeout(timer); box.classList.add('c15-manual');
+      if (B) { clearTimeout(resume); resume = setTimeout(() => { stopped = false; box.classList.remove('c15-manual'); tick(); }, 8000); }
+    };
     box.querySelector('.c15-prev').onclick = () => { stop(); show(cur - 1, -1); };
     box.querySelector('.c15-next').onclick = () => { stop(); show(cur + 1); };
     box.querySelector('.c15-dots').onclick = e => { const d = e.target.closest('[data-i]'); if (d) { stop(); show(+d.dataset.i, +d.dataset.i >= cur ? 1 : -1); } };
     view.addEventListener('click', e => { const s = e.target.closest('.c15-star'); if (s) { stop(); showPlant(s.dataset.k); } });
     view.addEventListener('keydown', e => { const s = e.target.closest('.c15-star'); if (s && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); stop(); showPlant(s.dataset.k); } });
-    box.addEventListener('mouseenter', () => clearTimeout(timer)); box.addEventListener('mouseleave', tick);
+    // пауза, пока над блоком МЫШЬ (на телефоне касание не считается — иначе пауза не снималась)
+    box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { hov = true; clearTimeout(timer); } });
+    box.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { hov = false; tick(); } });
     // свайп на телефоне
     let x0 = null;
     view.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
